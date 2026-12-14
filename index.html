@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潮汐演化與自轉同步 Tidal Evolution</title>
+<style>
+:root{--bg:#08131c;--panel:#10222f;--panel2:#16303f;--ink:#eaf6ff;--mut:#9fc0d4;--acc:#ffd166;--acc2:#4cc9f0;--line:#24506b}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:radial-gradient(1000px 600px at 15% -10%,#16425e,var(--bg));color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}
+h1{font-size:clamp(1.5rem,4.5vw,2.4rem);margin:.2em 0}.sub{color:var(--mut)}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1.5fr 1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+canvas{width:100%;height:auto;display:block;background:#050e16;border-radius:12px}
+label{display:block;margin:12px 0 4px;color:var(--mut);font-size:.92rem}
+input[type=range]{width:100%;accent-color:var(--acc)} .val{color:var(--acc);font-variant-numeric:tabular-nums}
+button{background:#1b4057;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer;font-size:.95rem}
+button:hover,button.on{background:var(--acc);color:#221503;border-color:var(--acc)}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat div{background:#0a1c29;border:1px solid var(--line);border-radius:10px;padding:10px}.stat b{display:block;font-size:1.12rem;color:var(--acc2)}
+.note{color:var(--mut);font-size:.9rem}footer{color:var(--mut);font-size:.85rem;border-top:1px solid var(--line)}
+.legend span{display:inline-block;margin-right:14px}.sw{display:inline-block;width:14px;height:4px;vertical-align:middle;margin-right:5px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌍🌕 潮汐演化與自轉同步</h1>
+<p class="sub">Tidal Evolution — 地月潮汐力矩在數十億年間把地球自轉角動量轉移給月球軌道：日子變長、月球遠離。<span class="note">（模型近似）</span></p>
+<div>
+<button data-preset="maxwell">Maxwell 頻率相依耗散</button>
+<button data-preset="constq">常數 Q（古典）</button>
+<button data-preset="weak">弱耗散（早期海洋）</button>
+</div>
+</header>
+<main class="grid">
+<section class="card">
+<canvas id="cv" width="720" height="440" aria-label="地月距離與日長隨時間變化圖"></canvas>
+<p class="legend"><span><i class="sw" style="background:#4cc9f0"></i>月球距離 a（萬 km）</span><span><i class="sw" style="background:#ffd166"></i>日長（小時）</span><span class="note">橫軸：距今時間（十億年，負為過去）</span></p>
+<label>檢視時刻（十億年，0 = 現在）<span class="val" id="vT"></span></label>
+<input type="range" id="tView" min="-4" max="4" step="0.05" value="0">
+<div class="stat">
+<div>該時刻月球距離<b id="sA">—</b></div>
+<div>該時刻日長<b id="sDay">—</b></div>
+<div>該時刻退行速率<b id="sRate">—</b></div>
+<div>總角動量（相對今值）<b id="sL">—</b></div>
+</div>
+<p class="note">今日校準：模型以雷射測距的月球退行速率 ≈3.8 cm/yr 定標（耗散倍率=1 時），再向過去／未來積分。常數 Q 模型往回推會在約 15 億年前讓月球撞上地球（與地質證據矛盾），頻率相依耗散可緩和此問題——切換預設比較看看。</p>
+</section>
+<section class="card">
+<h2>控制</h2>
+<label>耗散強度倍率（相對今日校準）<span class="val" id="vDiss"></span></label>
+<input type="range" id="diss" min="0.1" max="3" step="0.05" value="1">
+<label>Maxwell 鬆弛時間 τ（小時，log 刻度）<span class="val" id="vTau"></span></label>
+<input type="range" id="logTau" min="-1" max="1.3" step="0.05" value="0.48">
+<label>積分跨度（±十億年）<span class="val" id="vSpan"></span></label>
+<input type="range" id="span" min="1" max="5" step="0.5" value="4">
+<label>耗散模型</label>
+<div><button id="mMaxwell" class="on">Maxwell（頻率相依）</button><button id="mConst">常數 Q</button></div>
+<h2>物理（模型近似）</h2>
+<p class="note">總角動量守恆：L = I<sub>⊕</sub>Ω + m<sub>月</sub>√(G(M<sub>⊕</sub>+m<sub>月</sub>)a)，忽略月球自轉與軌道偏心率；給定 a 即可由 L 解出地球自轉 Ω，進而得日長。潮汐力矩標度 T∝Im(k₂)·a<sup>−6</sup>，故 da/dt ∝ a<sup>−11/2</sup>·D(χ)，其中潮汐頻率 χ=2(Ω−n)。Maxwell 模型 D(χ)∝χτ/(1+(χτ)²)（以今日值正規化）；常數 Q 則 D≡1。數值上以 u=a<sup>13/2</sup> 為變量做 RK4 積分（du/dt∝D 有界、穩定），步數 1600。</p>
+<p class="note">終點命運：若不受太陽演化干擾，系統趨向雙同步——日長＝月長≈47 個今日天，a≈1.44 倍今值；但太陽紅巨星階段可能先介入（示意說明）。</p>
+</section>
+</main>
+<footer>免責聲明：本頁為非營利教育用途，潮汐演化曲線為模型近似／教學模型；真實歷史受海洋共振、大陸分布與冰期等因素影響，過去的耗散強度並非常數，曲線不可視為精確地質紀錄。No external resources are loaded.</footer>
+<script>
+"use strict";
+/* ===== Earth-Moon constants (SI) ===== */
+var G=6.674e-11, M_E=5.972e24, M_M=7.348e22, R_E=6.371e6;
+var I_E=0.3307*M_E*R_E*R_E;              // Earth moment of inertia
+var A0=3.844e8;                          // present lunar semi-major axis (m)
+var OMEGA0=7.2921159e-5;                 // present Earth spin (rad/s)
+var REC0=0.038;                          // present recession 3.8 cm/yr (m/yr)
+var YR=365.25*86400, GYR=1e9*YR;
+function meanMotion(a){ return Math.sqrt(G*(M_E+M_M)/(a*a*a)); }
+function orbitalAngularMomentum(a){ return M_M*Math.sqrt(G*(M_E+M_M)*a); }
+function spinAngularMomentum(omega){ return I_E*omega; }
+var L_TOTAL = spinAngularMomentum(OMEGA0) + orbitalAngularMomentum(A0);
+function omegaFromA(a, L){ return ((L==null?L_TOTAL:L) - orbitalAngularMomentum(a))/I_E; }
+function dayLengthHours(omega){ return 2*Math.PI/omega/3600; }
+function totalAngularMomentum(a, omega){ return spinAngularMomentum(omega)+orbitalAngularMomentum(a); }
+/* Frequency-dependent dissipation, normalized to 1 at present day.
+   Maxwell: D ~ chi*tau/(1+(chi*tau)^2), chi=2(Omega-n). Const-Q: D=1. */
+function dissipationFactor(omega, a, params){
+  if (!params || params.model==="const") return 1;
+  var tau=(params.tauHours==null?3:params.tauHours)*3600;
+  var chi=2*(omega-meanMotion(a)), chi0=2*(OMEGA0-meanMotion(A0));
+  var f=function(c){ var x=Math.abs(c)*tau; return x/(1+x*x); };
+  return Math.sign(chi||1)*f(chi)/f(chi0);
+}
+/* da/dt in m/yr, calibrated: at a=A0, Omega=OMEGA0, scale=1 -> exactly REC0.
+   Scaling a^(-11/2) from torque ~ a^-6 and L_orb ~ sqrt(a). */
+function recessionRate(a, params){
+  params=params||{};
+  var omega=omegaFromA(a, params.L);
+  var scale=(params.diss==null?1:params.diss);
+  return REC0*scale*Math.pow(A0/a, 5.5)*dissipationFactor(omega, a, params);
+}
+/* Tidal torque from dL_orb/dt = (L_orb/2a) da/dt  (N m) */
+function tidalTorque(a, params){
+  var dadot=recessionRate(a,params)/YR; // m/s
+  return orbitalAngularMomentum(a)/(2*a)*dadot;
+}
+/* Integrate history. Variable u=a^(13/2): du/dt=(13/2)a^(11/2)da/dt is bounded.
+   RK4, fixed steps, both directions from present. Stops (clamps) at aMin/aMax. */
+var A_MIN=3.0*R_E, A_MAX=8.0e8;
+function integrate(params, spanGyr, steps){
+  params=params||{}; spanGyr=spanGyr==null?4:spanGyr; steps=steps||1600;
+  function derivU(u){
+    var a=Math.pow(Math.max(u,1e-30), 2/13);
+    return 6.5*Math.pow(a,5.5)*recessionRate(a,params); // per year, u in m^(13/2)
+  }
+  function run(dir){
+    var pts=[], u=Math.pow(A0,6.5), dt=dir*spanGyr*1e9/steps;
+    for (var i=1;i<=steps;i++){
+      var k1=derivU(u), k2=derivU(u+0.5*dt*k1), k3=derivU(u+0.5*dt*k2), k4=derivU(u+dt*k3);
+      u += dt*(k1+2*k2+2*k3+k4)/6;
+      var a=Math.pow(Math.max(u,0),2/13), clamped=false;
+      if (a<A_MIN){ a=A_MIN; u=Math.pow(a,6.5); clamped=true; }
+      if (a>A_MAX){ a=A_MAX; u=Math.pow(a,6.5); clamped=true; }
+      var om=omegaFromA(a, params.L);
+      pts.push({tGyr:dir*spanGyr*i/steps, a:a, aKm:a/1000, omega:om,
+                dayHours:dayLengthHours(om), rateCmYr:recessionRate(a,params)*100,
+                L:totalAngularMomentum(a,om), clamped:clamped});
+      if (clamped && dir<0){ /* keep filling with clamped state for chart continuity */
+        for (var j=i+1;j<=steps;j++) pts.push({tGyr:dir*spanGyr*j/steps,a:a,aKm:a/1000,omega:om,
+          dayHours:dayLengthHours(om),rateCmYr:recessionRate(a,params)*100,L:totalAngularMomentum(a,om),clamped:true});
+        break;
+      }
+    }
+    return pts;
+  }
+  var past=run(-1).reverse(), future=run(1);
+  var now={tGyr:0,a:A0,aKm:A0/1000,omega:OMEGA0,dayHours:dayLengthHours(OMEGA0),
+           rateCmYr:recessionRate(A0,params)*100,L:L_TOTAL,clamped:false};
+  return past.concat([now], future);
+}
+function atTime(history, tGyr){
+  var best=history[0], bd=1e99;
+  for (var i=0;i<history.length;i++){ var d=Math.abs(history[i].tGyr-tGyr); if(d<bd){bd=d;best=history[i];} }
+  return best;
+}
+/* Synchronous end state: Omega=n(a) with L conserved -> solve by bisection. */
+function synchronousState(){
+  var lo=A0, hi=2.0e9;
+  for (var i=0;i<80;i++){ var mid=(lo+hi)/2;
+    if (omegaFromA(mid) > meanMotion(mid)) lo=mid; else hi=mid; }
+  var a=(lo+hi)/2;
+  return {a:a, aKm:a/1000, dayHours:dayLengthHours(meanMotion(a))};
+}
+
+/* ===== UI ===== */
+function $(id){ return document.getElementById(id); }
+var cv=$("cv"), ctx=null;
+try{ ctx=cv&&cv.getContext?cv.getContext("2d"):null; }catch(e){ ctx=null; }
+var state={params:{model:"maxwell", diss:1, tauHours:3}, span:4, history:[]};
+function fmt(x,d){ return Number(x).toFixed(d==null?2:d); }
+function recompute(){
+  state.params.diss=parseFloat($("diss").value);
+  state.params.tauHours=Math.pow(10,parseFloat($("logTau").value));
+  state.span=parseFloat($("span").value);
+  $("vDiss").textContent=" = "+fmt(state.params.diss,2)+"×（今日退行 "+fmt(3.8*state.params.diss,2)+" cm/yr）";
+  $("vTau").textContent=" = "+fmt(state.params.tauHours,2)+" 小時";
+  $("vSpan").textContent=" = ±"+fmt(state.span,1)+" 十億年";
+  var tv=$("tView"); tv.min=-state.span; tv.max=state.span;
+  state.history=integrate(state.params, state.span, 1600);
+  updateView(); draw();
+}
+function updateView(){
+  var t=parseFloat($("tView").value);
+  $("vT").textContent=" = "+fmt(t,2)+" 十億年";
+  var p=atTime(state.history,t);
+  $("sA").textContent=fmt(p.aKm/10000,2)+" 萬 km（"+fmt(p.a/R_E,1)+" R⊕）"+(p.clamped?"（已達模型下限）":"");
+  $("sDay").textContent=fmt(p.dayHours,2)+" 小時";
+  $("sRate").textContent=fmt(p.rateCmYr,2)+" cm/yr";
+  $("sL").textContent=fmt(p.L/L_TOTAL,6);
+}
+function draw(){
+  if(!ctx) return;
+  var W=cv.width,H=cv.height,pad=52,iw=W-2*pad,ih=H-2*pad,h=state.history;
+  ctx.clearRect(0,0,W,H);
+  var aMax=0,dMax=0; h.forEach(function(p){aMax=Math.max(aMax,p.aKm);dMax=Math.max(dMax,p.dayHours);});
+  aMax*=1.05; dMax*=1.1;
+  ctx.strokeStyle="#24506b"; ctx.fillStyle="#9fc0d4"; ctx.font="12px sans-serif";
+  for(var g=0;g<=4;g++){ var y=pad+ih*g/4; ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+iw,y);ctx.stroke();
+    ctx.fillText(fmt(aMax*(1-g/4)/10000,0),8,y+4); ctx.fillText(fmt(dMax*(1-g/4),0),pad+iw+8,y+4); }
+  for(var t=-state.span;t<=state.span;t+=1){ var x=pad+iw*(t+state.span)/(2*state.span);
+    ctx.fillText((t>0?"+":"")+t,x-8,H-18); }
+  function series(get,max,color){ ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.beginPath();
+    h.forEach(function(p,i){ var x=pad+iw*(p.tGyr+state.span)/(2*state.span), y=pad+ih*(1-get(p)/max);
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke(); ctx.lineWidth=1; }
+  series(function(p){return p.aKm;},aMax,"#4cc9f0");
+  series(function(p){return p.dayHours;},dMax,"#ffd166");
+  var t=parseFloat($("tView").value), x=pad+iw*(t+state.span)/(2*state.span);
+  ctx.strokeStyle="rgba(255,255,255,.6)";ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.moveTo(x,pad);ctx.lineTo(x,pad+ih);ctx.stroke();ctx.setLineDash([]);
+  var p=atTime(h,t);
+  ctx.fillStyle="#4cc9f0";ctx.beginPath();ctx.arc(x,pad+ih*(1-p.aKm/aMax),5,0,7);ctx.fill();
+  ctx.fillStyle="#ffd166";ctx.beginPath();ctx.arc(x,pad+ih*(1-p.dayHours/dMax),5,0,7);ctx.fill();
+  ctx.fillStyle="#eaf6ff";ctx.fillText("現在",pad+iw/2-14,pad-14);
+}
+var PRESETS={maxwell:{model:"maxwell",diss:1,logTau:0.48},
+             constq:{model:"const",diss:1,logTau:0.48},
+             weak:{model:"maxwell",diss:0.35,logTau:0.9}};
+function setModel(m){ state.params.model=m;
+  $("mMaxwell").classList.toggle("on",m==="maxwell"); $("mConst").classList.toggle("on",m==="const"); }
+function applyPreset(name){ var p=PRESETS[name]; if(!p)return;
+  setModel(p.model); $("diss").value=p.diss; $("logTau").value=p.logTau; recompute(); }
+["diss","logTau","span"].forEach(function(id){ $(id).addEventListener("input",recompute); });
+$("tView").addEventListener("input",function(){ updateView(); draw(); });
+$("mMaxwell").addEventListener("click",function(){ setModel("maxwell"); recompute(); });
+$("mConst").addEventListener("click",function(){ setModel("const"); recompute(); });
+Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"),function(b){
+  b.addEventListener("click",function(){ applyPreset(b.getAttribute("data-preset")); }); });
+recompute();
+
+window.__app={meanMotion:meanMotion,orbitalAngularMomentum:orbitalAngularMomentum,
+  spinAngularMomentum:spinAngularMomentum,totalAngularMomentum:totalAngularMomentum,
+  omegaFromA:omegaFromA,dayLengthHours:dayLengthHours,dissipationFactor:dissipationFactor,
+  recessionRate:recessionRate,tidalTorque:tidalTorque,integrate:integrate,atTime:atTime,
+  synchronousState:synchronousState,state:state,applyPreset:applyPreset,
+  constants:{G:G,M_E:M_E,M_M:M_M,R_E:R_E,I_E:I_E,A0:A0,OMEGA0:OMEGA0,REC0:REC0,L_TOTAL:L_TOTAL,A_MIN:A_MIN}};
+</script>
+</body>
+</html>
